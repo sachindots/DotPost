@@ -282,4 +282,5 @@ create policy owner_read on public.accounts for select to authenticated
 create policy owner_update on public.accounts for update to authenticated
   using ((select public.is_owner())) with check ((select public.is_owner()));
 
-revoke execute on function public.is_owner() from anon;
+revoke execute on function public.is_owner() from public, anon;
+grant execute on function public.is_owner() to authenticated;

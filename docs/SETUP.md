@@ -89,7 +89,7 @@ Each command only checks and prints until you add `--yes`.
 
 ## After Supabase exists
 
-1. Apply `supabase/migrations/` (Supabase CLI `supabase db push`, or the SQL editor).
+1. Apply `supabase/migrations/` (Supabase CLI `supabase db push`, or the SQL editor). For SacD's own `dotpost` project this is already done.
 2. Run `supabase/seed.example.sql` with your own email in the SQL editor (never commit it).
 3. **Authentication → Providers → Google**: create a second Google client, type **Web application**, with the redirect URL Supabase shows (`https://<project>.supabase.co/auth/v1/callback`), and paste its ID and secret into Supabase.
 4. Put `SUPABASE_URL`, the service key and `OWNER_EMAILS` in `.env`.

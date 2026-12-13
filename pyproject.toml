@@ -1,0 +1,23 @@
+[project]
+name = "dotpost"
+version = "0.0.1"
+description = "Agent-operated, self-hosted post scheduler and analytics for YouTube, Instagram and X"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "httpx>=0.27",
+  "cryptography>=42",
+  "PyJWT[crypto]>=2.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["dotpost*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

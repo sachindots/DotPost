@@ -1,0 +1,14 @@
+# secrets and local data
+.env
+.secrets/
+*.pem
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+# media
+inbox/
+*.mp4
+*.mov

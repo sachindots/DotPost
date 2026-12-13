@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Opening link…</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+        color: #1d2430; background: #fafafa; }
+      p { font-size: 1.05rem; padding: 1rem; text-align: center; }
+    </style>
+    <script src="../config.js"></script>
+  </head>
+  <body>
+    <p id="msg">Opening link…</p>
+    <script>
+      (function () {
+        var msg = document.getElementById('msg');
+        function notFound() {
+          document.title = 'Link not found';
+          msg.textContent = 'Link not found';
+        }
+        var cfg = window.DOTPOST_CONFIG || {};
+        var base = String(cfg.supabaseUrl || '').replace(/\/+$/, '');
+        var key = String(cfg.supabaseAnonKey || '');
+        var code = decodeURIComponent(location.hash.replace(/^#\/?/, '')).trim();
+        if (!/^https?:\/\//.test(base) || !key || !/^[A-Za-z0-9_-]{1,64}$/.test(code)) return notFound();
+        fetch(base + '/rest/v1/rpc/open_short_link', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: key,
+            Authorization: 'Bearer ' + key
+          },
+          body: JSON.stringify({ p_code: code, p_referrer: document.referrer || null })
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (url) {
+            // Only plain web links; never javascript:, data: or anything else.
+            if (typeof url === 'string' && /^https?:\/\//i.test(url)) location.replace(url);
+            else notFound();
+          })
+          .catch(notFound);
+      })();
+    </script>
+  </body>
+</html>

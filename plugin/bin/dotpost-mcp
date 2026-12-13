@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts DotPost's MCP server for Claude Code.
+# DOTPOST_HOME is the folder with your DotPost copy and its .env (default ~/Projects/DotPost).
+# DOTPOST_API_URL, if set in that .env, sends calls to a running API instead of Supabase directly.
+DOTPOST_HOME="${DOTPOST_HOME:-$HOME/Projects/DotPost}"
+if [ ! -d "$DOTPOST_HOME" ]; then
+  echo "DotPost folder not found at $DOTPOST_HOME. Set DOTPOST_HOME to where you cloned DotPost." >&2
+  exit 1
+fi
+cd "$DOTPOST_HOME" || exit 1
+if [ -x .venv/bin/python ]; then PY=.venv/bin/python
+elif [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe
+else PY=python3
+fi
+exec "$PY" -m dotpost.mcp_server

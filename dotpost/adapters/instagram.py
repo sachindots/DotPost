@@ -20,8 +20,10 @@ from typing import Any
 import httpx
 
 from .base import (
+    AccountStats,
     Adapter,
     AdapterError,
+    CommentItem,
     Platform,
     PostRequest,
     PostResult,
@@ -200,3 +202,21 @@ class InstagramAdapter(Adapter):
         except AdapterError as exc:  # insights need instagram_manage_insights
             stats.extra["insights_error"] = str(exc)
         return stats
+
+    # ---- comments and account numbers --------------------------------------
+    def get_account_stats(self) -> AccountStats:
+        data = self._get(self._ig(), {"fields": "followers_count,media_count,username"})
+        return AccountStats(followers=data.get("followers_count"),
+                            extra={"media_count": data.get("media_count")})
+
+    def list_comments(self, platform_post_id: str) -> list[CommentItem]:
+        data = self._get(f"{platform_post_id}/comments", {"fields": "id,text,username,timestamp", "limit": 50})
+        me = self.credentials.get("username")
+        return [
+            CommentItem(platform_comment_id=c["id"], author=c.get("username"), body=c.get("text"),
+                        commented_at=c.get("timestamp"), is_own=bool(me and c.get("username") == me))
+            for c in data.get("data", [])
+        ]
+
+    def reply_comment(self, platform_post_id: str, platform_comment_id: str, text: str) -> str:
+        return self._post(f"{platform_comment_id}/replies", {"message": text})["id"]

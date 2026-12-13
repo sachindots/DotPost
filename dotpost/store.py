@@ -45,6 +45,13 @@ class Store(Protocol):
     def claim_target(self, target_id: str) -> bool: ...
     def update_target(self, target_id: str, fields: dict[str, Any]) -> dict[str, Any]: ...
     def list_failures(self) -> list[dict[str, Any]]: ...
+    # generic table access, PostgREST-style filters ("eq.x", "in.(a,b)", "gte.2026-01-01", "is.null")
+    def select(self, table: str, filters: dict[str, str] | None = None, *, order: str | None = None,
+               limit: int | None = None) -> list[dict[str, Any]]: ...
+    def insert(self, table: str, rows: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]: ...
+    def upsert(self, table: str, rows: list[dict[str, Any]], on_conflict: str) -> list[dict[str, Any]]: ...
+    def patch(self, table: str, filters: dict[str, str], fields: dict[str, Any]) -> list[dict[str, Any]]: ...
+    def remove(self, table: str, filters: dict[str, str]) -> list[dict[str, Any]]: ...
 
 
 DEFAULT_SETTINGS = {
@@ -55,7 +62,100 @@ DEFAULT_SETTINGS = {
     "timezone": "Asia/Kolkata",
     "x_monthly_limit_usd": 5.0,
     "x_spend_month_usd": 0.0,
+    "telegram_offset": 0,
+    "best_times": {},
+    "agent_enabled": True,
 }
+
+# Primary keys of tables that do not use a generated "id" column.
+TABLE_KEYS = {
+    "connections": ("name",),
+    "post_stats": ("target_id", "captured_on"),
+    "account_stats": ("account_id", "captured_on"),
+    "short_links": ("code",),
+    "youtube_meta": ("target_id",),
+    "allowed_users": ("email",),
+}
+IDENTITY_TABLES = {"activity_log", "link_clicks"}
+
+
+def _cmp_value(v: Any) -> Any:
+    if isinstance(v, datetime):
+        return v.astimezone(timezone.utc).isoformat()
+    if hasattr(v, "isoformat"):
+        return v.isoformat()
+    return v
+
+
+def _norm(v: Any) -> Any:
+    """Compare stored values and filter strings the way PostgREST would (roughly)."""
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, datetime) or hasattr(v, "isoformat"):
+        return _cmp_value(v)
+    s = str(v)
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    try:
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return d.astimezone(timezone.utc).isoformat() if d.tzinfo else d.isoformat()
+    except ValueError:
+        return s
+
+
+def matches(row: dict[str, Any], filters: dict[str, str] | None) -> bool:
+    for col, expr in (filters or {}).items():
+        op, _, arg = str(expr).partition(".")
+        val = row.get(col)
+        if op == "is":
+            if arg == "null" and val is not None:
+                return False
+            if arg == "true" and val is not True:
+                return False
+            if arg == "false" and val is not False:
+                return False
+            continue
+        if op == "in":
+            options = [a.strip().strip('"') for a in arg.strip("()").split(",") if a.strip()]
+            if str(val) not in options:
+                return False
+            continue
+        if op == "eq" and str(_norm(val)) != str(_norm(arg)) and str(val) != arg:
+            if not (isinstance(val, bool) and arg in ("true", "false") and val == (arg == "true")):
+                return False
+            continue
+        if op == "neq" and (str(val) == arg or str(_norm(val)) == str(_norm(arg))):
+            return False
+        if op in ("gt", "gte", "lt", "lte"):
+            if val is None:
+                return False
+            a, b = _norm(val), _norm(arg)
+            try:
+                ok = {"gt": a > b, "gte": a >= b, "lt": a < b, "lte": a <= b}[op]
+            except TypeError:
+                ok = {"gt": str(a) > str(b), "gte": str(a) >= str(b),
+                      "lt": str(a) < str(b), "lte": str(a) <= str(b)}[op]
+            if not ok:
+                return False
+        if op == "cs":  # array contains
+            needle = arg.strip("{}")
+            if needle not in (val or []):
+                return False
+    return True
+
+
+def _sort(rows: list[dict[str, Any]], order: str | None) -> list[dict[str, Any]]:
+    if not order:
+        return rows
+    for part in reversed(order.split(",")):
+        col, _, direction = part.partition(".")
+        rows = sorted(rows, key=lambda r: (r.get(col) is None, _norm(r.get(col)) if r.get(col) is not None else ""),
+                      reverse=direction.startswith("desc"))
+    return rows
 
 ACCOUNT_PUBLIC_FIELDS = (
     "id", "platform", "handle", "external_id", "display_name",
@@ -76,6 +176,81 @@ class MemoryStore:
         self.accounts: dict[str, dict[str, Any]] = {}
         self.posts: dict[str, dict[str, Any]] = {}
         self.targets: dict[str, dict[str, Any]] = {}
+        self.tables: dict[str, list[dict[str, Any]]] = {}
+        self._seq = 0
+
+    # generic tables (everything except settings, accounts, posts, post_targets)
+    def _table(self, table: str) -> list[dict[str, Any]]:
+        if table == "accounts":
+            return list(self.accounts.values())
+        if table == "posts":
+            return list(self.posts.values())
+        if table == "post_targets":
+            return list(self.targets.values())
+        return self.tables.setdefault(table, [])
+
+    def select(self, table, filters=None, *, order=None, limit=None):
+        rows = [copy.deepcopy(r) for r in self._table(table) if matches(r, filters)]
+        rows = _sort(rows, order)
+        return rows[:limit] if limit else rows
+
+    def _fill(self, table: str, row: dict[str, Any]) -> dict[str, Any]:
+        row = dict(row)
+        if table in IDENTITY_TABLES:
+            self._seq += 1
+            row.setdefault("id", self._seq)
+        elif table not in TABLE_KEYS:
+            row.setdefault("id", str(uuid.uuid4()))
+        row.setdefault("created_at", utcnow())
+        return row
+
+    def insert(self, table, rows):
+        rows = rows if isinstance(rows, list) else [rows]
+        out = []
+        for r in rows:
+            r = self._fill(table, r)
+            if table == "accounts":
+                self.accounts[r["id"]] = {"enabled": True, "agent_power": "drafts", **r}
+            elif table == "posts":
+                self.posts[r["id"]] = r
+            elif table == "post_targets":
+                self.targets[r["id"]] = {"retry_count": 0, **r}
+            else:
+                self.tables.setdefault(table, []).append(r)
+            out.append(copy.deepcopy(r))
+        return out
+
+    def upsert(self, table, rows, on_conflict):
+        keys = [k.strip() for k in on_conflict.split(",")]
+        out = []
+        for r in rows:
+            existing = [x for x in self._table(table) if all(str(x.get(k)) == str(r.get(k)) for k in keys)]
+            if existing:
+                existing[0].update(r)
+                out.append(copy.deepcopy(existing[0]))
+            else:
+                out.extend(self.insert(table, r))
+        return out
+
+    def patch(self, table, filters, fields):
+        out = []
+        for r in self._table(table):
+            if matches(r, filters):
+                r.update(fields)
+                r["updated_at"] = utcnow()
+                out.append(copy.deepcopy(r))
+        return out
+
+    def remove(self, table, filters):
+        if table in ("accounts", "posts", "post_targets"):
+            store = {"accounts": self.accounts, "posts": self.posts, "post_targets": self.targets}[table]
+            gone = [k for k, r in store.items() if matches(r, filters)]
+            return [store.pop(k) for k in gone]
+        keep, gone = [], []
+        for r in self.tables.get(table, []):
+            (gone if matches(r, filters) else keep).append(r)
+        self.tables[table] = keep
+        return gone
 
     def get_settings(self):
         return copy.deepcopy(self.settings)
@@ -140,6 +315,7 @@ class MemoryStore:
 
     def update_target(self, target_id, fields):
         self.targets[target_id].update(fields)
+        self.targets[target_id]["updated_at"] = utcnow()
         return dict(self.targets[target_id])
 
     def list_failures(self):
@@ -228,3 +404,36 @@ class SupabaseStore:
     def list_failures(self):
         return self._req("GET", "post_targets", params={
             "status": "in.(failed,held)", "select": "*", "order": "updated_at.desc", "limit": "50"})
+
+    def select(self, table, filters=None, *, order=None, limit=None):
+        params = {"select": "*", **(filters or {})}
+        if order:
+            params["order"] = order
+        if limit:
+            params["limit"] = str(limit)
+        return self._req("GET", table, params=params)
+
+    def insert(self, table, rows):
+        out = self._req("POST", table, json=rows if isinstance(rows, list) else rows)
+        return out if isinstance(out, list) else [out]
+
+    def upsert(self, table, rows, on_conflict):
+        if not rows:
+            return []
+        headers = {**self.headers, "Prefer": "return=representation,resolution=merge-duplicates"}
+        body = [{k: _iso(v) for k, v in r.items()} for r in rows]
+        resp = self.client.post(f"{self.rest}/{table}", params={"on_conflict": on_conflict},
+                                json=body, headers=headers)
+        if not resp.is_success:
+            raise RuntimeError(f"Supabase upsert {table} failed {resp.status_code}: {resp.text[:300]}")
+        return resp.json() if resp.content else []
+
+    def patch(self, table, filters, fields):
+        if not filters:
+            raise ValueError("refusing to update a whole table")
+        return self._req("PATCH", table, params=filters, json=fields)
+
+    def remove(self, table, filters):
+        if not filters:
+            raise ValueError("refusing to delete a whole table")
+        return self._req("DELETE", table, params=filters)

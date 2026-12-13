@@ -8,6 +8,7 @@ import httpx
 
 from .base import Adapter, Platform, PlatformDisabled
 from .instagram import InstagramAdapter
+from .linkedin import LinkedInAdapter
 from .x import XAdapter
 from .youtube import YouTubeAdapter
 
@@ -15,6 +16,7 @@ ADAPTERS: dict[Platform, type[Adapter]] = {
     Platform.YOUTUBE: YouTubeAdapter,
     Platform.INSTAGRAM: InstagramAdapter,
     Platform.X: XAdapter,
+    Platform.LINKEDIN: LinkedInAdapter,
 }
 
 

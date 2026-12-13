@@ -1,0 +1,9 @@
+{
+  "name": "dotpost",
+  "version": "0.1.0",
+  "description": "Run DotPost, SacD's own social media scheduler: plan, write, schedule and check posts on YouTube, Instagram, X and LinkedIn.",
+  "author": { "name": "SacD" },
+  "homepage": "https://github.com/sachindots/DotPost",
+  "license": "MIT",
+  "keywords": ["social", "scheduler", "youtube", "instagram", "x", "linkedin"]
+}

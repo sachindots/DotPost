@@ -19,6 +19,7 @@ class Platform(str, Enum):
     YOUTUBE = "youtube"
     INSTAGRAM = "instagram"
     X = "x"
+    LINKEDIN = "linkedin"
 
 
 @dataclass
@@ -27,6 +28,7 @@ class MediaRef:
     path: str | None = None  # local file (laptop helper, scripts)
     url: str | None = None  # public URL the platform can fetch
     mime_type: str | None = None
+    drive_file_id: str | None = None  # Google Drive file; the publisher downloads it first
 
 
 @dataclass
@@ -57,6 +59,22 @@ class PostStats:
     shares: int | None = None
     saves: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class AccountStats:
+    followers: int | None = None
+    reach: int | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class CommentItem:
+    platform_comment_id: str
+    author: str | None
+    body: str | None
+    commented_at: str | None = None  # ISO time from the platform
+    is_own: bool = False  # written by the account itself
 
 
 class AdapterError(Exception):
@@ -111,3 +129,25 @@ class Adapter(ABC):
 
     def estimate_cost_usd(self, req: PostRequest) -> float:
         return 0.0
+
+    # Optional abilities. Adapters that can't do one raise NotSupported, and the
+    # jobs skip that platform.
+    def reschedule(self, platform_post_id: str, publish_at: datetime) -> None:
+        raise NotSupported(f"{self.platform.value} can't move a post that is already on the platform")
+
+    def unschedule(self, platform_post_id: str) -> None:
+        raise NotSupported(f"{self.platform.value} can't cancel a post that is already on the platform")
+
+    def get_account_stats(self) -> AccountStats:
+        raise NotSupported(f"{self.platform.value} account stats are not available")
+
+    def list_comments(self, platform_post_id: str) -> list[CommentItem]:
+        raise NotSupported(f"{self.platform.value} comments are not available")
+
+    def reply_comment(self, platform_post_id: str, platform_comment_id: str, text: str) -> str:
+        raise NotSupported(f"{self.platform.value} comment replies are not available")
+
+
+class NotSupported(AdapterError):
+    def __init__(self, message: str):
+        super().__init__(message, retryable=False)

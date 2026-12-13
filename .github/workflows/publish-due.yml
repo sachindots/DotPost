@@ -1,4 +1,5 @@
-# Publishes due posts every 10 minutes on GitHub's free runners.
+# Every 10 minutes on GitHub's free runners: publishes due posts, handles
+# Telegram buttons and commands, sends approved replies and reposts.
 # It does nothing until the repository has the secrets SUPABASE_URL,
 # SUPABASE_SERVICE_KEY and TOKEN_KEY (plus TELEGRAM_* for alerts).
 # GitHub may run a schedule a few minutes late at busy times, and switches it
@@ -34,7 +35,10 @@ jobs:
       META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
       X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+      DRIVE_FOLDER_ID: ${{ vars.DRIVE_FOLDER_ID }}
+      DOTPOST_DASHBOARD_URL: ${{ vars.DOTPOST_DASHBOARD_URL }}
       PLATFORM_X: ${{ vars.PLATFORM_X || 'false' }}
+      PLATFORM_LINKEDIN: ${{ vars.PLATFORM_LINKEDIN || 'false' }}
     steps:
       - name: Skip until set up
         id: check
@@ -54,6 +58,6 @@ jobs:
       - name: Install
         if: steps.check.outputs.ready == 'true'
         run: pip install .
-      - name: Publish due posts
+      - name: Publish, Telegram, approved replies
         if: steps.check.outputs.ready == 'true'
-        run: python -m dotpost.jobs publish-due
+        run: python -m dotpost.jobs frequent

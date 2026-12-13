@@ -18,8 +18,10 @@ from typing import Any
 import httpx
 
 from .base import (
+    AccountStats,
     Adapter,
     AdapterError,
+    CommentItem,
     Platform,
     PostRequest,
     PostResult,
@@ -33,6 +35,8 @@ API_URL = "https://www.googleapis.com/youtube/v3"
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    # needed to read and answer comments
+    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 CHUNK = 8 * 1024 * 1024  # must be a multiple of 256 KiB
 PRIVACY = {"public", "private", "unlisted"}
@@ -235,3 +239,74 @@ class YouTubeAdapter(Adapter):
             comments=as_int("commentCount"),
             extra={"privacyStatus": item.get("status", {}).get("privacyStatus")},
         )
+
+    # ---- moving, comments, channel numbers ----------------------------------
+    def _set_status(self, video_id: str, status: dict[str, Any]) -> None:
+        resp = self.client.put(
+            f"{API_URL}/videos",
+            params={"part": "status"},
+            headers={**self._auth(), "Content-Type": "application/json"},
+            content=json.dumps({"id": video_id, "status": status}),
+        )
+        raise_for_platform(resp, "youtube")
+
+    def reschedule(self, platform_post_id: str, publish_at) -> None:
+        current = self.get_video(platform_post_id).get("status", {})
+        if current.get("privacyStatus") != "private":
+            raise AdapterError("this YouTube video is already public, so it can't be rescheduled")
+        self._set_status(platform_post_id, {
+            "privacyStatus": "private",
+            "publishAt": publish_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "selfDeclaredMadeForKids": current.get("selfDeclaredMadeForKids", False),
+        })
+
+    def unschedule(self, platform_post_id: str) -> None:
+        """Keep the video private and drop its publish time. Nothing is deleted."""
+        current = self.get_video(platform_post_id).get("status", {})
+        self._set_status(platform_post_id, {
+            "privacyStatus": "private",
+            "selfDeclaredMadeForKids": current.get("selfDeclaredMadeForKids", False),
+        })
+
+    def get_account_stats(self) -> AccountStats:
+        resp = self.client.get(f"{API_URL}/channels", params={"part": "statistics", "mine": "true"},
+                               headers=self._auth())
+        raise_for_platform(resp, "youtube")
+        s = ((resp.json().get("items") or [{}])[0]).get("statistics", {})
+        return AccountStats(
+            followers=int(s["subscriberCount"]) if "subscriberCount" in s else None,
+            extra={"views": int(s.get("viewCount", 0)), "videos": int(s.get("videoCount", 0))},
+        )
+
+    def list_comments(self, platform_post_id: str) -> list[CommentItem]:
+        resp = self.client.get(
+            f"{API_URL}/commentThreads",
+            params={"part": "snippet", "videoId": platform_post_id, "maxResults": 50, "order": "time",
+                    "textFormat": "plainText"},
+            headers=self._auth(),
+        )
+        if resp.status_code == 403 and "commentsDisabled" in resp.text:
+            return []
+        raise_for_platform(resp, "youtube")
+        out = []
+        for item in resp.json().get("items", []):
+            top = item["snippet"]["topLevelComment"]
+            sn = top["snippet"]
+            out.append(CommentItem(
+                platform_comment_id=top["id"],
+                author=sn.get("authorDisplayName"),
+                body=sn.get("textDisplay") or sn.get("textOriginal"),
+                commented_at=sn.get("publishedAt"),
+                is_own=sn.get("authorChannelId", {}).get("value") == item["snippet"].get("channelId"),
+            ))
+        return out
+
+    def reply_comment(self, platform_post_id: str, platform_comment_id: str, text: str) -> str:
+        resp = self.client.post(
+            f"{API_URL}/comments",
+            params={"part": "snippet"},
+            headers={**self._auth(), "Content-Type": "application/json"},
+            content=json.dumps({"snippet": {"parentId": platform_comment_id, "textOriginal": text}}),
+        )
+        raise_for_platform(resp, "youtube")
+        return resp.json()["id"]

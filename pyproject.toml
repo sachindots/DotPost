@@ -1,7 +1,7 @@
 [project]
 name = "dotpost"
 version = "0.0.1"
-description = "Agent-operated, self-hosted post scheduler and analytics for YouTube, Instagram and X"
+description = "Agent-operated, self-hosted post scheduler and analytics for YouTube, Instagram, X and LinkedIn"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -14,7 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+mcp = ["mcp>=1.2"]
+dev = ["pytest>=8", "mcp>=1.2"]
 
 [tool.setuptools.packages.find]
 include = ["dotpost*"]

@@ -7,7 +7,8 @@ Checked on 2026-12-13. Free tiers change, so check again before relying on a num
 | Part | Where it runs | Cost |
 |---|---|---|
 | Database, sign-in, file links | Supabase free project (Mumbai) | free |
-| Posting job (`python -m dotpost.jobs publish-due`) | GitHub Actions schedule, every 10 minutes | free on a public repo |
+| Frequent job (`python -m dotpost.jobs frequent`): Telegram buttons, due posts, approved replies | GitHub Actions schedule, every 10 minutes | free on a public repo |
+| Daily job (`python -m dotpost.jobs daily`): stats, best times, comments, built-in agent, repost ideas on Mondays, sign-in warnings | GitHub Actions, 02:30 UTC (8 AM IST) | free on a public repo |
 | Claude Code plugin (MCP server) | Your laptop, inside Claude Code | free |
 | Video cutting and folder watching | Your laptop helper | free |
 | Dashboard (React PWA) | Static hosting (GitHub Pages or similar), talking to Supabase with RLS | free |
@@ -37,14 +38,27 @@ and plugin talk to Supabase directly.
   1,000 requests a day at the time of checking. That is far more than one person's
   captions need. Keep the AI layer swappable in case limits change.
 
-## Turning the posting job on
+## Turning the jobs on
 
 1. Make the repo public (Settings, General, Danger Zone, Change visibility).
-2. In the repo's Settings, Secrets and variables, Actions, add these secrets:
+2. In the repo's Settings, Secrets and variables, Actions, add these **secrets**:
    `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `TOKEN_KEY` (the same one as your
-   laptop's `.env`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and
-   `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` for alerts.
-3. Leave the variable `PLATFORM_X` unset (off) until you want X on.
-4. Run the workflow once from the Actions tab to check it.
+   laptop's `.env`), `AGENT_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+   `META_APP_ID`, `META_APP_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+   and `MODEL_API_KEY`. Add `X_CLIENT_ID` and `X_CLIENT_SECRET` only when X is on.
+3. Add these **variables** (not secret): `DRIVE_FOLDER_ID`, `DOTPOST_LINK_BASE`,
+   `DOTPOST_DASHBOARD_URL`, and optionally `MODEL_BASE_URL` and `MODEL_NAME`.
+   Leave `PLATFORM_X` and `PLATFORM_LINKEDIN` unset (off) until you want them on.
+4. Run each workflow once from the Actions tab to check it.
 
-Until the secrets are added, the workflow runs and does nothing.
+Until the secrets are added, the workflows run and do nothing.
+
+## The dashboard on GitHub Pages
+
+1. Repo Settings, Pages: source **GitHub Actions**.
+2. Add the variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the
+   publishable key; it is safe to be public because of row-level security).
+3. Actions tab, **Deploy dashboard**, Run workflow. It runs the dashboard tests,
+   builds and publishes. Run it again after each dashboard change.
+4. Add the Pages address to Supabase's redirect URLs (docs/SETUP.md), and use it
+   for `DOTPOST_DASHBOARD_URL` and, with `l/#` on the end, `DOTPOST_LINK_BASE`.

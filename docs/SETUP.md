@@ -15,7 +15,7 @@ cp .env.example .env
 python -m scripts.gen_keys      # paste the three lines into .env
 ```
 
-Time needed: about 45 minutes in all.
+Time needed: about an hour in all.
 
 ---
 
@@ -29,9 +29,11 @@ Time needed: about 45 minutes in all.
    - Audience: **External**.
    - Contact email: your own → accept the user data policy → **Create**.
 5. **Audience → Test users → Add users** → add your own Gmail address.
-6. **Data access → Add or remove scopes** → tick `.../auth/youtube.upload` and `.../auth/youtube.readonly` → **Update** → **Save**.
+6. **Data access → Add or remove scopes** → tick `.../auth/youtube.upload`, `.../auth/youtube.readonly`, `.../auth/youtube.force-ssl` (to read and answer comments) and `.../auth/drive.file` (DotPost's own Drive folder only) → **Update** → **Save**.
+   Also **APIs & Services → Library** → enable **Google Drive API**.
 7. **Clients → Create client** → Application type **Desktop app** → name `DotPost laptop` → **Create**. Copy the client ID and secret into `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-8. Run `python -m scripts.youtube_auth`. A browser opens; pick your channel's account. Google shows "Google hasn't verified this app" because it is your own private app: choose **Continue**. The script prints your channel name.
+8. Run `python -m scripts.youtube_auth`. A browser opens; pick your channel's account. Google shows "Google hasn't verified this app" because it is your own private app: choose **Continue**. The script prints your channel name. If you signed in before this guide added the comments scope, run it again.
+9. Run `python -m scripts.drive_auth` and sign in the same way. It makes a `DotPost` folder in your Drive and prints `DRIVE_FOLDER_ID`; put it in `.env`.
 
 **One thing to know:** while the app is in **Testing**, Google lets the sign-in last only 7 days. For a sign-in that lasts, go to **Audience → Publish app**. Google will still call it unverified, which is fine for an app only you use. If Google does not let you publish, DotPost sends a Telegram alert when the sign-in runs out, and you run step 8 again.
 
@@ -73,6 +75,33 @@ The X code is written and switched off. When you are ready:
 3. Put the OAuth 2.0 client ID and secret in `.env` as `X_CLIENT_ID` and `X_CLIENT_SECRET`, set `PLATFORM_X=true`, and run `python -m scripts.x_auth`.
 4. The monthly spend limit (`X_MONTHLY_LIMIT_USD`, default $5) holds X posts once reached.
 
+## Part 5. Free model key for the built-in agent (about 3 minutes, free)
+
+1. Open https://console.groq.com and sign in (this asks you to accept Groq's terms).
+2. **API Keys → Create API key**, name it `DotPost`.
+3. Put it in `.env` as `MODEL_API_KEY`. Leave `MODEL_BASE_URL` and `MODEL_NAME` as they are unless you switch provider; any OpenAI-compatible API works.
+
+Without a key, DotPost still runs: the built-in agent just skips captions and reply drafts.
+
+## Part 6. LinkedIn (optional, later)
+
+1. https://www.linkedin.com/developers/apps → **Create app**. LinkedIn asks for a company Page to attach the app to; your own Page works.
+2. **Products**: add **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn**.
+3. **Auth**: add the redirect URL `http://127.0.0.1:8765/callback`. Put the client ID and secret in `.env` as `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`.
+4. Run `python -m scripts.linkedin_auth`, then set `PLATFORM_LINKEDIN=true` (or switch it on in the dashboard).
+
+Personal post stats need LinkedIn's Community Management API, which LinkedIn gives only to registered companies, so DotPost posts to LinkedIn but shows no LinkedIn stats.
+
+## Part 7. Register each account in DotPost
+
+After each sign-in script, add the account to DotPost and choose how much the agent may do there:
+
+```bash
+python -m scripts.register_account youtube --handle "My channel" --power drafts
+```
+
+`--power drafts` means agent posts wait for your yes in Telegram or the dashboard. `--power queue` lets the agent schedule directly. You can change it later in the dashboard. Repeat for every account, on every platform: there is no limit on the number of accounts.
+
 ---
 
 ## The Phase 0 tests
@@ -92,4 +121,10 @@ Each command only checks and prints until you add `--yes`.
 1. Apply `supabase/migrations/` (Supabase CLI `supabase db push`, or the SQL editor). For SacD's own `dotpost` project this is already done.
 2. Run `supabase/seed.example.sql` with your own email in the SQL editor (never commit it).
 3. **Authentication → Providers → Google**: create a second Google client, type **Web application**, with the redirect URL Supabase shows (`https://<project>.supabase.co/auth/v1/callback`), and paste its ID and secret into Supabase.
-4. Put `SUPABASE_URL`, the service key and `OWNER_EMAILS` in `.env`.
+4. **Authentication → URL Configuration**: add your dashboard's address (for example `https://<you>.github.io/DotPost/`) to the redirect URLs, plus `http://localhost:5173` for local work.
+5. Put `SUPABASE_URL`, the service key and `OWNER_EMAILS` in `.env`.
+6. Apply any newer files in `supabase/migrations/` whenever you pull an update (the third one, `20261213120000_agent_features.sql`, adds media, approvals, comments, stats, ideas and links).
+
+## The dashboard
+
+`cd web && cp .env.example .env.local`, then fill in `VITE_SUPABASE_URL` and the publishable (anon) key. Both are public by design: row-level security keeps the data to your account. See docs/HOSTING.md to put it on GitHub Pages.

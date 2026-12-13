@@ -1,7 +1,10 @@
 from .base import (  # noqa: F401
+    AccountStats,
     Adapter,
     AdapterError,
+    CommentItem,
     MediaRef,
+    NotSupported,
     Platform,
     PlatformDisabled,
     PostRequest,

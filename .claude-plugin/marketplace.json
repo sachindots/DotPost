@@ -1,0 +1,11 @@
+{
+  "name": "dotpost",
+  "owner": { "name": "SacD" },
+  "plugins": [
+    {
+      "name": "dotpost",
+      "source": "./plugin",
+      "description": "Run DotPost from Claude Code: plan, write, schedule and check posts on YouTube, Instagram, X and LinkedIn."
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+# Publishes due posts every 10 minutes on GitHub's free runners.
+# It does nothing until the repository has the secrets SUPABASE_URL,
+# SUPABASE_SERVICE_KEY and TOKEN_KEY (plus TELEGRAM_* for alerts).
+# GitHub may run a schedule a few minutes late at busy times, and switches it
+# off after 60 days with no activity in the repo; YouTube posts are not affected
+# because YouTube publishes them itself at the set time.
+name: publish-due
+
+on:
+  schedule:
+    - cron: "7,17,27,37,47,57 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-due
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      META_APP_ID: ${{ secrets.META_APP_ID }}
+      META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+      X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+      X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+      PLATFORM_X: ${{ vars.PLATFORM_X || 'false' }}
+    steps:
+      - name: Skip until set up
+        id: check
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ] || [ -z "$TOKEN_KEY" ]; then
+            echo "DotPost secrets are not set yet, so there is nothing to publish."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install
+        if: steps.check.outputs.ready == 'true'
+        run: pip install .
+      - name: Publish due posts
+        if: steps.check.outputs.ready == 'true'
+        run: python -m dotpost.jobs publish-due

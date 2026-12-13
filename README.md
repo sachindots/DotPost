@@ -41,6 +41,8 @@ supabase/
   optional/         scheduled job that calls the API every 5 minutes
 scripts/            sign-in helpers and Phase 0 test posts
 docs/SETUP.md       accounts to create and how to connect them
+docs/HOSTING.md     how DotPost runs on free tiers
+.github/workflows/  scheduled posting job (GitHub Actions)
 tests/              pytest suite
 ```
 
@@ -53,6 +55,8 @@ pytest
 cp .env.example .env && python -m scripts.gen_keys   # fill in .env
 uvicorn dotpost.api:app --reload
 ```
+
+Posting runs from a free GitHub Actions schedule: see [docs/HOSTING.md](docs/HOSTING.md).
 
 Then follow [docs/SETUP.md](docs/SETUP.md).
 
